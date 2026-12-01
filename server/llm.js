@@ -3,20 +3,18 @@ import { GoogleGenAI } from "@google/genai";
 import Groq from "groq-sdk";
 import OpenAI from "openai";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-
-const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-
-// Created lazily so the server still boots on gemini/groq without an OpenAI key.
-let openai;
-function getOpenAI() {
-  if (!process.env.OPENAI_API_KEY) {
-    throw new Error(
-      "OPENAI_API_KEY is not set (needed for the OpenAI chat/embedding provider)",
-    );
-  }
-  return (openai ??= new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
+// Clients are created on first use, so only the providers you actually
+// select (CHAT_PROVIDER / EMBED_PROVIDER) need an API key in .env.
+function requireKey(name) {
+  const key = process.env[name];
+  if (!key) throw new Error(`${name} is not set in .env (needed by the selected provider)`);
+  return key;
 }
+
+let gemini, groq, openai;
+const getGemini = () => (gemini ??= new GoogleGenAI({ apiKey: requireKey("GEMINI_API_KEY") }));
+const getGroq = () => (groq ??= new Groq({ apiKey: requireKey("GROQ_API_KEY") }));
+const getOpenAI = () => (openai ??= new OpenAI({ apiKey: requireKey("OPENAI_API_KEY") }));
 
 // Must match numDimensions of the Atlas "vector_index".
 const EMBED_DIMENSIONS = 768;
@@ -43,7 +41,7 @@ export async function embed(texts, taskType = "RETRIEVAL_DOCUMENT") {
     });
     return res.data.sort((a, b) => a.index - b.index).map((d) => d.embedding);
   }
-  const res = await ai.models.embedContent({
+  const res = await getGemini().models.embedContent({
     model: EMBED_MODEL,
     contents: texts,
     config: { outputDimensionality: EMBED_DIMENSIONS, taskType },
@@ -65,7 +63,7 @@ export async function* geminiChatStream(system, messages) {
   //   for await (const chunk of stream) {
   //     if (chunk.text) yield chunk.text;
   //   }
-  const stream = await ai.models.generateContentStream({
+  const stream = await getGemini().models.generateContentStream({
     model: process.env.GEMINI_MODEL || "gemini-3.8-flash",
     contents: messages.map((m) => ({
       role: m.role === "assistant" ? "model" : "user", // Gemini calls the assistant "model"
@@ -79,7 +77,7 @@ export async function* geminiChatStream(system, messages) {
 }
 
 async function* groqChatStream(system, messages) {
-  const stream = await groq.chat.completions.create({
+  const stream = await getGroq().chat.completions.create({
     model: process.env.GROQ_INHERENT_MODEL || "llama-3.1-8b-instant", // check console.groq.com/docs/models for current names
     messages: [{ role: "system", content: system }, ...messages], // same OpenAI-style roles you already use
     stream: true,
