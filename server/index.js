@@ -6,7 +6,7 @@ import multer from "multer";
 import mammoth from "mammoth";
 import rateLimit from "express-rate-limit";
 import { chunks } from "./db.js";
-import { embed, chatStream } from "./llm.js";
+import { embed, chatStream, EMBED_MODEL } from "./llm.js";
 import { initializeApp, cert } from "firebase-admin";
 import { getAuth } from "firebase-admin/auth";
 
@@ -129,6 +129,7 @@ app.post("/api/upload", uploadFiles, async (req, res) => {
             source: file.originalname,
             text,
             embedding: vectors[j],
+            embedModel: EMBED_MODEL,
             createdAt: new Date(),
           }),
         );
