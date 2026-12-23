@@ -6,7 +6,7 @@ import multer from "multer";
 import mammoth from "mammoth";
 import rateLimit from "express-rate-limit";
 import { chunks } from "./db.js";
-import { embed, chatStream, EMBED_MODEL } from "./llm.js";
+import { embed, chatStream, describeAIError, EMBED_MODEL } from "./llm.js";
 import { initializeApp, cert } from "firebase-admin";
 import { getAuth } from "firebase-admin/auth";
 
@@ -17,7 +17,14 @@ const app = express();
 app.set("trust proxy", 1);
 app.use(cors({ origin: process.env.CLIENT_ORIGIN }));
 app.use(express.json({ limit: "100kb" }));
-app.use("/api", rateLimit({ windowMs: 60_000, limit: 20 })); // 20 requests per minute per IP
+app.use(
+  "/api",
+  rateLimit({
+    windowMs: 60_000,
+    limit: 20, // 20 requests per minute per IP
+    message: { error: "Too many requests. Please wait a minute and try again." },
+  }),
+);
 app.use("/api", requireUser);
 
 // function getUserId(req, res) {
@@ -140,7 +147,11 @@ app.post("/api/upload", uploadFiles, async (req, res) => {
     }
     res.json({ summary });
   } catch (err) {
-    res.status(400).json({ error: err.message });
+    const aiError = describeAIError(err);
+    if (aiError) console.error(err);
+    res
+      .status(aiError?.status ?? 400)
+      .json({ error: aiError?.message ?? err.message });
   }
 });
 
@@ -224,9 +235,12 @@ app.post("/api/chat", async (req, res) => {
     res.end();
   } catch (err) {
     console.error(err);
-    if (!res.headersSent)
-      res.status(500).json({ error: "AI service error, try again" });
-    else res.end();
+    const { status, message } = describeAIError(err) ?? {
+      status: 500,
+      message: "Something went wrong on our side. Please try again.",
+    };
+    if (!res.headersSent) res.status(status).json({ error: message });
+    else res.end(`\n\n(Answer interrupted: ${message})`); // part of the answer was already sent
   }
 });
 

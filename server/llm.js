@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ApiError as GeminiError } from "@google/genai";
 import Groq from "groq-sdk";
 import OpenAI from "openai";
 
@@ -7,7 +7,11 @@ import OpenAI from "openai";
 // select (CHAT_PROVIDER / EMBED_PROVIDER) need an API key in .env.
 function requireKey(name) {
   const key = process.env[name];
-  if (!key) throw new Error(`${name} is not set in .env (needed by the selected provider)`);
+  if (!key) {
+    const err = new Error(`${name} is not set in .env (needed by the selected provider)`);
+    err.code = "missing_api_key";
+    throw err;
+  }
   return key;
 }
 
@@ -15,6 +19,31 @@ let gemini, groq, openai;
 const getGemini = () => (gemini ??= new GoogleGenAI({ apiKey: requireKey("GEMINI_API_KEY") }));
 const getGroq = () => (groq ??= new Groq({ apiKey: requireKey("GROQ_API_KEY") }));
 const getOpenAI = () => (openai ??= new OpenAI({ apiKey: requireKey("OPENAI_API_KEY") }));
+
+// Turns an AI provider failure into { status, message } that is safe to show users.
+// Returns null when the error did not come from the AI provider.
+export function describeAIError(err) {
+  const isAIError =
+    err instanceof OpenAI.APIError ||
+    err instanceof Groq.APIError ||
+    err instanceof GeminiError ||
+    err?.code === "missing_api_key" ||
+    err?.message === "fetch failed"; // Gemini network failure
+  if (!isAIError) return null;
+
+  const { status, code } = err;
+  if (code === "insufficient_quota")
+    return { status: 503, message: "The AI service has reached its usage limit. Please try again later." };
+  if (status === 429 || code === "rate_limit_exceeded")
+    return { status: 429, message: "The AI service is getting too many requests. Please wait a minute and try again." };
+  if (code === "context_length_exceeded" || status === 413)
+    return { status: 400, message: "This is too long for the AI to process. Please try something shorter." };
+  if (code === "missing_api_key" || code === "model_not_found" || [401, 403, 404].includes(status))
+    return { status: 503, message: "The AI service is not set up correctly. Please contact the site owner." };
+  if (status >= 400 && status < 500)
+    return { status: 502, message: "The AI service could not process this request. Please try rephrasing it." };
+  return { status: 503, message: "The AI service is temporarily unavailable. Please try again in a few minutes." };
+}
 
 // Must match numDimensions of the Atlas "vector_index".
 const EMBED_DIMENSIONS = 768;
@@ -90,7 +119,7 @@ async function* groqChatStream(system, messages) {
 
 async function* openaiChatStream(system, messages) {
   const stream = await getOpenAI().chat.completions.create({
-    model: process.env.OPENAI_MODEL || "gpt-5-mini",
+    model: process.env.OPENAI_MODEL || "gpt-6.1-terra",
     messages: [{ role: "system", content: system }, ...messages],
     stream: true,
   });
