@@ -171,6 +171,19 @@ body {
   color: var(--text-h);
 }
 
+.auth-card .auth-error {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #dc2626;
+}
+
+@media (prefers-color-scheme: dark) {
+  .auth-card .auth-error {
+    color: #f87171;
+  }
+}
+
 .auth-card .auth-note {
   margin: 16px 0 0;
   font-size: 13px;

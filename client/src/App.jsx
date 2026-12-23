@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import { onAuthStateChanged } from "firebase/auth";
-import { auth, login, logout, authHeaders } from "./firebase";
+import {
+  auth,
+  login,
+  logout,
+  authHeaders,
+  prepareLogin,
+  loginErrorMessage,
+} from "./firebase";
 
 const API = import.meta.env.VITE_API_URL;
 
@@ -26,6 +33,7 @@ function App() {
   const stopRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [mcpKey, setMcpKey] = useState("");
+  const [loginError, setLoginError] = useState("");
 
   useEffect(
     () =>
@@ -39,9 +47,20 @@ function App() {
         setStatus("");
 
         if (u) loadFiles();
+        else prepareLogin();
       }),
     [],
   );
+
+  async function onLogin() {
+    setLoginError("");
+    try {
+      await login();
+    } catch (err) {
+      console.error(err);
+      setLoginError(loginErrorMessage(err));
+    }
+  }
 
   async function createMcpKey() {
     try {
@@ -174,9 +193,14 @@ function App() {
               </li>
             </ul>
           </div>
-          <button className="btn" onClick={login}>
+          <button className="btn" onClick={onLogin}>
             Sign in with Google
           </button>
+          {loginError && (
+            <p className="auth-error" role="alert">
+              {loginError}
+            </p>
+          )}
           <p className="auth-note">
             You sign in through Google, so we never see your password. The text
             of your notes and your questions are sent to an AI provider to
