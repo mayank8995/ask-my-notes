@@ -22,17 +22,38 @@ function getUserId() {
 }
 const MCP_ON = import.meta.env.VITE_MCP_ENABLED === "true";
 
+// Calls the API and returns its JSON. Throws an Error whose message can be shown to the user.
+async function callApi(path, options = {}) {
+  const headers = await authHeaders();
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, { ...options, headers });
+  } catch {
+    throw new Error("Could not reach the server. Please try again.");
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data)
+    throw new Error(data?.error ?? "Something went wrong. Please try again.");
+  return data;
+}
+
+const Spinner = () => <span className="spinner" aria-hidden="true" />;
+
 function App() {
   // Track the signed-in user, and load files once they're known:
   const [user, setUser] = useState(undefined); // undefined = still checking
   const [files, setFiles] = useState([]);
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(null); // { text, error? }
+  const [notesAction, setNotesAction] = useState(""); // "loading" | "uploading" | "deleting"
+  const [loadError, setLoadError] = useState("");
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const stopRef = useRef(null);
-  const [loading, setLoading] = useState(false);
   const [mcpKey, setMcpKey] = useState("");
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [mcpError, setMcpError] = useState("");
+  const [mcpCopied, setMcpCopied] = useState(false);
   const [loginError, setLoginError] = useState("");
 
   useEffect(
@@ -42,9 +63,12 @@ function App() {
 
         setFiles([]);
         setMessages([]);
-        setInput([]);
+        setInput("");
         setBusy(false);
-        setStatus("");
+        setStatus(null);
+        setLoadError("");
+        setMcpKey("");
+        setMcpError("");
 
         if (u) loadFiles();
         else prepareLogin();
@@ -63,60 +87,76 @@ function App() {
   }
 
   async function createMcpKey() {
+    setMcpBusy(true);
+    setMcpError("");
+    setMcpCopied(false);
     try {
-      const res = await fetch(`${API}/api/mcp-key`, {
-        method: "POST",
-        headers: await authHeaders(),
-      });
-      setMcpKey((await res.json()).key);
-    } catch (error) {}
+      setMcpKey((await callApi("/api/mcp-key", { method: "POST" })).key);
+    } catch (err) {
+      setMcpError(err.message);
+    } finally {
+      setMcpBusy(false);
+    }
+  }
+
+  async function copyMcpKey() {
+    try {
+      await navigator.clipboard.writeText(mcpKey);
+      setMcpCopied(true);
+    } catch {
+      // clipboard not allowed: the key stays on screen to copy by hand
+    }
   }
 
   async function loadFiles() {
+    setNotesAction((action) => action || "loading"); // keep "uploading" if that called us
+    setLoadError("");
     try {
-      const res = await fetch(`${API}/api/files`, {
-        headers: await authHeaders(),
-      });
-      if (!res.ok) {
-        throw new Error(`${response.status}`);
-      }
-      const data = await res.json();
-      setFiles(data);
-    } catch (error) {}
+      setFiles(await callApi("/api/files"));
+    } catch (err) {
+      setLoadError(err.message);
+    } finally {
+      setNotesAction("");
+    }
   }
 
   async function onUpload(e) {
+    const picker = e.target;
+    if (!picker.files.length) return;
     const form = new FormData();
-    for (const f of e?.target?.files) {
-      form.append("files", f);
-    }
+    for (const f of picker.files) form.append("files", f);
+
+    setNotesAction("uploading");
+    setStatus(null);
     try {
-      setStatus("Uploading and indexing...");
-      const res = await fetch(`${API}/api/upload`, {
+      const { summary } = await callApi("/api/upload", {
         method: "POST",
-        headers: await authHeaders(),
         body: form,
       });
-      const data = await res.json();
-      setStatus(
-        res.ok
-          ? `Added: ${data.summary.map((s) => `${s.file} (${s.chunks} chunks)`).join(", ")}`
-          : data.error,
-      );
-      e.target.value = "";
-      loadFiles();
-    } catch (error) {
-      setStatus(error.message);
+      await loadFiles();
+      setStatus({
+        text: `Added: ${summary.map((s) => `${s.file} (${s.chunks} chunks)`).join(", ")}`,
+      });
+    } catch (err) {
+      setStatus({ text: err.message, error: true });
+    } finally {
+      picker.value = ""; // lets the user pick the same file again
+      setNotesAction("");
     }
   }
 
   async function deleteAll() {
-    await fetch(`${API}/api/files`, {
-      method: "DELETE",
-      headers: await authHeaders(),
-    });
-    setStatus("All notes deleted");
-    loadFiles();
+    setNotesAction("deleting");
+    setStatus(null);
+    try {
+      await callApi("/api/files", { method: "DELETE" });
+      setFiles([]);
+      setStatus({ text: "All notes deleted" });
+    } catch (err) {
+      setStatus({ text: `Notes not deleted. ${err.message}`, error: true });
+    } finally {
+      setNotesAction("");
+    }
   }
 
   async function send() {
@@ -129,7 +169,6 @@ function App() {
     stopRef.current = controller;
     let answer = "";
     try {
-      setLoading(true);
       const res = await fetch(`${API}/api/chat`, {
         method: "POST",
         headers: {
@@ -154,17 +193,20 @@ function App() {
           ...history,
           { role: "assistant", content: `Error: ${err.message}` },
         ]);
+      } else if (!answer) {
+        setMessages(history); // stopped before any text arrived: drop the empty bubble
       }
     } finally {
       setBusy(false);
-      setLoading(false);
     }
   }
 
   if (user === undefined)
     return (
       <div className="auth">
-        <p className="loading">Loading...</p>
+        <p className="loading">
+          <Spinner /> Loading...
+        </p>
       </div>
     );
   if (!user)
@@ -219,18 +261,40 @@ function App() {
             Sign out
           </button>
           {MCP_ON && user && (
-            <button className="btn-secondary" onClick={createMcpKey}>
-              Get MCP key
+            <button
+              className="btn-secondary"
+              onClick={createMcpKey}
+              disabled={mcpBusy}
+            >
+              {mcpBusy && <Spinner />}
+              {mcpBusy ? "Creating key..." : "Get MCP key"}
             </button>
-          )}
-          {mcpKey && (
-            <p>
-              Your MCP key, copy it now (it is shown only once):{" "}
-              <code>{mcpKey}</code>
-            </p>
           )}
         </div>
       </header>
+      {mcpError && (
+        <p className="status error" role="alert">
+          Could not create the MCP key. {mcpError}
+        </p>
+      )}
+      {mcpKey && (
+        <section className="card">
+          <h3 className="card-title">Your MCP key</h3>
+          <p className="hint">
+            Copy it now, it is shown only once. Any key you created before has
+            stopped working.
+          </p>
+          <code className="mcp-key">{mcpKey}</code>
+          <div className="actions">
+            <button className="btn-secondary" onClick={() => setMcpKey("")}>
+              Close
+            </button>
+            <button className="btn" onClick={copyMcpKey}>
+              {mcpCopied ? "Copied" : "Copy key"}
+            </button>
+          </div>
+        </section>
+      )}
       <section className="card">
         <h3 className="card-title">Your notes</h3>
         <input
@@ -239,12 +303,39 @@ function App() {
           multiple
           accept=".txt,.md,.docx"
           onChange={onUpload}
+          disabled={!!notesAction}
         />
         <p className="hint">
           ⓘ Up to 5 files at a time · max 10 MB each · .txt, .md, .docx
         </p>
-        <p className="status">{status}</p>
-        <ul className="file-list">
+        <div role="status">
+          {notesAction === "loading" && (
+            <p className="status">
+              <Spinner /> Loading your notes...
+            </p>
+          )}
+          {notesAction === "uploading" && (
+            <p className="status">
+              <Spinner /> Uploading and indexing. Large files can take a minute...
+            </p>
+          )}
+          {!notesAction && status && (
+            <p className={`status ${status.error ? "error" : ""}`}>
+              {status.text}
+            </p>
+          )}
+          {!notesAction && loadError && (
+            <p className="status error">
+              Could not load your notes. {loadError}{" "}
+              <button className="btn-link" onClick={loadFiles}>
+                Try again
+              </button>
+            </p>
+          )}
+        </div>
+        <ul
+          className={`file-list ${notesAction === "deleting" ? "deleting" : ""}`}
+        >
           {files?.map((f) => (
             <li key={f.file}>
               {f.file} <span>{f.chunks} chunks</span>
@@ -252,8 +343,13 @@ function App() {
           ))}
         </ul>
         {files?.length > 0 && (
-          <button className="btn-danger" onClick={deleteAll}>
-            Delete all my notes
+          <button
+            className="btn-danger"
+            onClick={deleteAll}
+            disabled={!!notesAction}
+          >
+            {notesAction === "deleting" && <Spinner />}
+            {notesAction === "deleting" ? "Deleting..." : "Delete all my notes"}
           </button>
         )}
       </section>
@@ -263,11 +359,14 @@ function App() {
           {messages?.map((m, i) => (
             <p key={i} className={`msg ${m.role}`}>
               <b>{m.role === "user" ? "You" : "Assistant"}</b>
-              {m.content}
+              {m.content || (
+                <span className="thinking">
+                  <Spinner /> Searching your notes...
+                </span>
+              )}
             </p>
           ))}
         </div>
-        {loading && <div className="loading">Loading...</div>}
         <div className="composer">
           <textarea
             value={input}
@@ -288,7 +387,8 @@ function App() {
               </button>
             )}
             <button className="btn" onClick={send} disabled={busy}>
-              Send
+              {busy && <Spinner />}
+              {busy ? "Answering..." : "Send"}
             </button>
           </div>
         </div>

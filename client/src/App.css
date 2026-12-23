@@ -74,6 +74,45 @@ body {
   cursor: not-allowed;
 }
 
+.btn-secondary:disabled,
+.btn-danger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+/* Takes the color of the text around it */
+.spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.15em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+
 .btn-secondary {
   background: transparent;
   color: var(--text-h);
@@ -218,7 +257,7 @@ body {
   color: var(--text-h);
 }
 
-.user {
+.header .user {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -226,7 +265,34 @@ body {
   min-width: 0;
 }
 
-.user-email {
+.header .user .btn-secondary {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.mcp-key {
+  display: block;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--text-h);
+  font-family: var(--mono);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+@media (max-width: 560px) {
+  .header .user {
+    flex-wrap: wrap;
+  }
+  .header .user-email {
+    flex-basis: 100%;
+  }
+}
+
+.header .user-email {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -242,7 +308,11 @@ body {
   font-size: 14px;
   color: var(--text);
 }
-.file:hover {
+.file:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.file:hover:not(:disabled) {
   border-color: var(--accent-border);
 }
 .file::file-selector-button {
@@ -268,8 +338,13 @@ body {
   font-size: 14px;
   color: var(--accent);
 }
-.status:empty {
-  display: none;
+.status.error {
+  color: #dc2626;
+}
+@media (prefers-color-scheme: dark) {
+  .status.error {
+    color: #f87171;
+  }
 }
 
 .file-list {
@@ -279,6 +354,9 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+.file-list.deleting {
+  opacity: 0.5;
 }
 .file-list:empty {
   display: none;
