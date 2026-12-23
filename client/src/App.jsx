@@ -153,10 +153,35 @@ function App() {
       <div className="auth">
         <div className="card auth-card">
           <h1>Ask My Notes</h1>
-          <p>Upload your notes and chat with them.</p>
+          <p>
+            Upload your notes, ask questions, and get answers that cite the file
+            they came from.
+          </p>
+          <div className="auth-why">
+            <h2>Why do I need to sign in?</h2>
+            <ul>
+              <li>
+                <b>Keep your notes separate.</b> Your account links your notes to
+                you, so other users can't search them.
+              </li>
+              <li>
+                <b>Find them again.</b> Your uploaded notes are there when you
+                come back, on any device.
+              </li>
+              <li>
+                <b>Stay in control.</b> You can delete all your notes at any
+                time.
+              </li>
+            </ul>
+          </div>
           <button className="btn" onClick={login}>
             Sign in with Google
           </button>
+          <p className="auth-note">
+            You sign in through Google, so we never see your password. The text
+            of your notes and your questions are sent to an AI provider to
+            create answers.
+          </p>
         </div>
       </div>
     );
